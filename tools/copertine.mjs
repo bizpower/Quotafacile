@@ -122,6 +122,17 @@ const DISEGNI = {
       <path d="M310 112 L406 112" stroke="${V.chiaro}" stroke-width="14" stroke-linecap="round"/>
       <rect x="126" y="184" width="82" height="50" rx="11" fill="${V.oro}"/>
     </g>`,
+  ombrello: `
+    <g transform="translate(20,70)">
+      <path d="M70 300 A180 180 0 0 1 430 300 Z" fill="${V.chiaro}"/>
+      <path d="M70 300 q45 -46 90 0 q45 -46 90 0 q45 -46 90 0 q45 -46 90 0"
+            fill="${V.fondo}" stroke="${V.fondo}" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M250 120 L250 440 a36 36 0 1 1 -72 0"
+            fill="none" stroke="${V.oro}" stroke-width="15" stroke-linecap="round"/>
+      <circle cx="250" cy="106" r="11" fill="${V.chiaro}"/>
+      <path d="M56 372 L36 430 M150 404 L130 462 M372 396 L352 454 M462 364 L442 422"
+            stroke="${V.salvia}" stroke-width="11" stroke-linecap="round"/>
+    </g>`,
   sanitaria: `
     <g transform="translate(40,60)">
       <path d="M230 40 L400 100 L400 250 C400 350 320 410 230 450
@@ -208,6 +219,7 @@ export const COPERTINE = [
   { id: "risparmio-auto",        eyebrow: "Auto",      titolo: "Risparmiare<br>sulla polizza",    disegno: "risparmio" },
   { id: "targa-monopattino",     eyebrow: "Auto",      titolo: "Targa e<br>assicurazione",        disegno: "targa" },
   { id: "assicurazione-sanitaria", eyebrow: "Salute",  titolo: "Assicurazione<br>sanitaria",      disegno: "sanitaria" },
+  { id: "assicurazione",         eyebrow: "Normativa", titolo: "Assicurazione<br>come funziona",   disegno: "ombrello" },
 ];
 
 // La cartella di destinazione è accanto a questo file e non alla
