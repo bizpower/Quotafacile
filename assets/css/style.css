@@ -869,6 +869,21 @@ a.chip { display: inline-block; text-decoration: none; }
    non una pagina rotta. */
 .crm-inarrivo { border-left: 3px solid var(--gold-500); }
 
+/* ---- Messaggi per le agenzie partner ----
+   Il testo si legge e si corregge prima di copiarlo, quindi il
+   riquadro e' un campo vero e non un blocco di sola lettura: va
+   a capo come su LinkedIn, si allarga tirandolo in basso, e il
+   carattere resta quello del sito perche' quello che vedi qui e'
+   quello che incolli. */
+.crm-messaggio {
+  width: 100%; font: 400 .93rem/1.55 var(--font-body); color: var(--ink);
+  padding: .8rem .9rem; border: 1.5px solid var(--line); border-radius: 10px;
+  background: #fff; resize: vertical; min-height: 140px; white-space: pre-wrap;
+}
+.crm-messaggio:focus { border-color: var(--green-600); outline: none; }
+.crm-elenco { margin: .4rem 0 .2rem 1.1rem; padding: 0; }
+.crm-elenco li { font-size: .9rem; color: var(--ink-soft); margin-bottom: .3rem; }
+
 /* ---- Assistente ----
    Un bottone che sta fermo nell'angolo e un pannello che entra da
    destra. Non una finestra modale: la pagina sotto resta viva e
