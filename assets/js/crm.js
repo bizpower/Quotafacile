@@ -903,6 +903,302 @@
      riscrive #app a ogni cambio di rotta e si porterebbe via
      la conversazione a metà. */
 
+  /* ---------------- AGENZIE PARTNER ----------------
+     I messaggi con cui si cercano su LinkedIn le agenzie che
+     hanno più collaboratori: a loro conviene una posizione sola
+     per tutta la squadra, e a noi conviene un abbonamento che
+     entra moltiplicato per il numero di persone.
+
+     Perché i testi stanno qui e non nel database. Sono contenuto
+     editoriale, come le schede degli intermediari: si correggono
+     cambiando due righe e il cambiamento resta versionato, con
+     la motivazione nel commit. Una tabella avrebbe voluto dire
+     una funzione sul server, una CRUD e una schermata per
+     scrivere - lavoro vero - per avere in cambio testi che
+     cambiano senza lasciare traccia.
+
+     I campi qui sotto non sono un rubrica: sono i dati di UNA
+     conversazione, quella che stai per iniziare. Restano nel
+     browser (localStorage) perché servono solo a riscrivere i
+     testi mentre li copi, e non hanno niente a che vedere con il
+     CRM che sta sul server.
+
+     IL PREZZO DI FAVORE NON ESISTE ANCORA
+
+     Su Stripe ci sono due prezzi, Base 8,99 e Pro 19,99 al mese
+     più IVA, e nessuna tariffa per squadre. Lo sconto qui sotto
+     serve a far vedere i conti a te prima che li scriva a loro,
+     e la schermata lo dice: finché quel prezzo non lo crei, è una
+     promessa che l'incasso non sa mantenere. */
+
+  const PARTNER_CHIAVE = "qf_crm_partner";
+  const PARTNER_VUOTO = { nome: "", agenzia: "", citta: "", collab: "", piano: "base", sconto: "" };
+
+  let partner = (() => {
+    try { return { ...PARTNER_VUOTO, ...JSON.parse(localStorage.getItem(PARTNER_CHIAVE) || "{}") }; }
+    catch (e) { return { ...PARTNER_VUOTO }; }
+  })();
+
+  const partnerSalva = () => {
+    try { localStorage.setItem(PARTNER_CHIAVE, JSON.stringify(partner)); } catch (e) {}
+  };
+
+  /* Il listino vero, quello che il sito mostra e che Stripe
+     incassa. Se cambia là, va cambiato qui: due numeri diversi
+     nello stesso prodotto sono il modo più rapido di scrivere a
+     un'agenzia un prezzo che poi non si può fare. */
+  const LISTINO_PARTNER = {
+    base: { nome: "Base", prezzo: 8.99 },
+    pro: { nome: "Pro", prezzo: 19.99 }
+  };
+
+  const euro = n => n.toFixed(2).replace(".", ",");
+
+  /* Un campo non compilato non diventa una frase vuota: diventa
+     un segnaposto fra parentesi quadre, che nel messaggio si vede
+     e non si incolla per sbaglio. */
+  const seg = (v, etichetta) => {
+    const s = String(v ?? "").trim();
+    return s || "[" + etichetta + "]";
+  };
+
+  function partnerConti() {
+    const piano = LISTINO_PARTNER[partner.piano] || LISTINO_PARTNER.base;
+    const n = /^\d{1,4}$/.test(String(partner.collab).trim()) ? parseInt(partner.collab, 10) : null;
+    const sc = String(partner.sconto).trim().replace(",", ".");
+    const sconto = /^\d{1,2}(\.\d+)?$/.test(sc) ? parseFloat(sc) : null;
+    const scontato = sconto === null ? null : piano.prezzo * (1 - sconto / 100);
+    return {
+      piano,
+      n,
+      sconto,
+      scontato,
+      totale: (scontato === null || !n) ? null : scontato * n
+    };
+  }
+
+  /* Le sostituzioni. Niente eval e niente template del browser:
+     una sola passata con una funzione, così un testo scritto male
+     stampa il segnaposto invece di rompere la schermata. */
+  function partnerValori() {
+    const c = partnerConti();
+    return {
+      nome: seg(partner.nome, "nome"),
+      agenzia: seg(partner.agenzia, "agenzia"),
+      citta: seg(partner.citta, "città"),
+      collab: c.n ? String(c.n) : "[numero collaboratori]",
+      piano: c.piano.nome,
+      prezzoPieno: euro(c.piano.prezzo),
+      sconto: c.sconto === null ? "[sconto]" : String(c.sconto).replace(".", ",") + "%",
+      prezzoScontato: c.scontato === null ? "[prezzo riservato]" : euro(c.scontato),
+      totale: c.totale === null ? "[totale]" : euro(c.totale)
+    };
+  }
+
+  const compila = testo => {
+    const v = partnerValori();
+    return testo.replace(/\{\{(\w+)\}\}/g, (tutto, k) => (k in v ? v[k] : tutto));
+  };
+
+  /* La sequenza. Un messaggio solo non si usa mai da solo: i
+     limiti sono quelli veri di LinkedIn (300 caratteri la nota
+     che accompagna l'invito, 1.900 un InMail, 8.000 un messaggio
+     normale) e il contatore in pagina li applica uno per uno. */
+  const MESSAGGI_LINKEDIN = [
+    {
+      id: "invito",
+      titolo: "1 · Invito a collegarsi, con nota",
+      quando: "Giorno 0. Nota breve: oltre i 300 caratteri LinkedIn taglia e l'invito parte nudo.",
+      limite: 300,
+      testo: `Buongiorno {{nome}}, sono Riccardo Di Falco di QuotaFacile: il portale dove gli intermediari iscritti al RUI hanno un profilo pubblico verificato e rispondono alle domande degli utenti. Sto parlando con alcune agenzie di {{citta}} per una formula pensata sui team. Ci colleghiamo?`
+    },
+    {
+      id: "primo",
+      titolo: "2 · Primo messaggio, dopo il collegamento",
+      quando: "Due giorni dopo che ha accettato. Spiega cos'è e perché scrivi a lui, e chiede una cosa sola.",
+      limite: 8000,
+      testo: `Grazie del collegamento, {{nome}}.
+
+Le scrivo perché {{agenzia}} è il tipo di struttura per cui QuotaFacile funziona meglio: più collaboratori, un territorio preciso, e la necessità che i clienti vi trovino prima che cerchino altrove.
+
+In due righe cos'è. QuotaFacile è un portale per chi cerca una polizza: legge le guide del Magazine, fa una domanda in bacheca e trova gli intermediari iscritti al RUI nella Lista Intermediari. Ogni professionista ha una QuotaPass — profilo pubblico con numero RUI, sezione, città e specializzazioni — e il badge "Verificato RUI" compare solo dopo che abbiamo riscontrato il numero sul registro pubblico IVASS. Chi risponde in bacheca firma con il suo profilo, e le risposte restano indicizzate.
+
+Quello che propongo alle agenzie è una posizione per tutta la squadra invece che un abbonamento alla volta, a una condizione riservata che per {{collab}} collaboratori ha senso per entrambi.
+
+Ha quindici minuti questa settimana per sentirci, o preferisce che le scriva qui i numeri?`
+    },
+    {
+      id: "numeri",
+      titolo: "3 · I numeri, quando chiede «quanto costa»",
+      quando: "È il messaggio che chiude o fa cadere la conversazione: deve stare in dieci righe.",
+      limite: 8000,
+      testo: `Volentieri, {{nome}}.
+
+Il listino pubblico è {{prezzoPieno}} euro al mese più IVA per profilo (piano {{piano}}), con trenta giorni di prova gratuita.
+
+Per {{agenzia}}, con {{collab}} collaboratori, la condizione riservata è {{prezzoScontato}} euro al mese più IVA a collaboratore — {{sconto}} in meno sul listino — cioè {{totale}} euro al mese per tutta la squadra.
+
+Cosa ci sta dentro, per ciascuno: profilo pubblico con numero RUI verificato sul registro IVASS, posizione in evidenza nella Lista Intermediari sopra i profili senza abbonamento, risposte firmate in bacheca che restano indicizzate su Google.
+
+Partiamo dai trenta giorni di prova su uno o due profili, così lo vedete funzionare prima di decidere per tutti?`
+    },
+    {
+      id: "richiamo",
+      titolo: "4 · Richiamo, se non ha risposto",
+      quando: "Cinque giorni dopo. Una sola domanda, nessun rimprovero, nessun «le ricordo che».",
+      limite: 8000,
+      testo: `{{nome}}, resto a disposizione.
+
+Le lascio solo il dato che di solito fa decidere: i profili con abbonamento compaiono sopra gli altri nella Lista Intermediari, e le risposte firmate in bacheca portano il nome dell'intermediario nelle ricerche su Google. Per un'agenzia con {{collab}} persone è presenza che si somma, non si divide.
+
+Le faccio vedere la QuotaPass di un collega già attivo, così si fa un'idea in un minuto?`
+    },
+    {
+      id: "chiusura",
+      titolo: "5 · Ultimo messaggio, poi si smette",
+      quando: "Dodici giorni dopo il primo. Chiude la porta lasciandola socchiusa: dopo questo non si scrive più.",
+      limite: 8000,
+      testo: `{{nome}}, con questo la smetto di scriverle: se il tema non è nei suoi piani adesso, è giusto così.
+
+Le lascio il sito, www.quotafacile.net, e la condizione riservata per {{agenzia}} resta valida se più avanti cambia idea.
+
+Buon lavoro.`
+    },
+    {
+      id: "cosa",
+      titolo: "Risposta pronta · «Non vi conosco, cosa siete?»",
+      quando: "La domanda più frequente. Si risponde con i fatti verificabili, non con gli aggettivi.",
+      limite: 8000,
+      testo: `Domanda giusta, {{nome}}.
+
+QuotaFacile è un portale italiano di orientamento assicurativo: guide approfondite nel Magazine, una bacheca dove gli utenti fanno domande e gli intermediari rispondono con nome e numero RUI, e la Lista Intermediari dove si cerca un professionista per città e ramo.
+
+Non siamo un'agenzia e non siamo un intermediario: non vendiamo polizze e non entriamo nelle sue trattative. Il contatto che nasce dal portale arriva direttamente a lei.
+
+Tre cose che può verificare da solo in cinque minuti: www.quotafacile.net, il badge "Verificato RUI" che mettiamo solo dopo il riscontro sul registro pubblico IVASS, e le risposte firmate in bacheca.`
+    },
+    {
+      id: "esiste",
+      titolo: "Risposta pronta · «Abbiamo già il sito / i social»",
+      quando: "Obiezione classica. Non si contraddice: si sposta il discorso su dove nasce la ricerca.",
+      limite: 8000,
+      testo: `Chiaro, {{nome}}, e il sito di {{agenzia}} serve a chi vi conosce già.
+
+Qui il punto è l'altro pezzo: chi cerca «assicurazione» e non sa ancora a chi chiedere. Quella persona arriva da una ricerca su Google, legge una guida e cerca un professionista in zona. Il sito dell'agenzia in quel momento non esiste, perché non lo sta cercando.
+
+Non sostituisce niente di quello che già fate: aggiunge la vetrina nel punto in cui la scelta è ancora aperta. Per {{collab}} collaboratori sono {{totale}} euro al mese più IVA, con trenta giorni di prova.`
+    },
+    {
+      id: "inmail",
+      titolo: "InMail a freddo (senza collegamento)",
+      quando: "Solo se ha un profilo Premium e l'invito non è stato accettato. Massimo 1.900 caratteri.",
+      limite: 1900,
+      testo: `Oggetto: una vetrina per i collaboratori di {{agenzia}}
+
+Buongiorno {{nome}},
+
+sono Riccardo Di Falco di QuotaFacile, portale di orientamento assicurativo: guide, una bacheca di domande e risposte firmate dagli intermediari e una Lista Intermediari dove ogni professionista ha un profilo pubblico con il numero RUI verificato sul registro IVASS.
+
+Sto proponendo ad alcune agenzie di {{citta}} una condizione riservata ai team: invece di un abbonamento alla volta, una posizione per tutta la squadra a {{prezzoScontato}} euro al mese più IVA a collaboratore ({{totale}} euro al mese per {{collab}} persone), con trenta giorni di prova gratuita.
+
+Se è un tema che la interessa rispondo volentieri qui, oppure ci sentiamo quindici minuti quando le è comodo.
+
+Riccardo Di Falco — QuotaFacile
+www.quotafacile.net`
+    }
+  ];
+
+  /* Il contatore è un avviso, non un divieto: LinkedIn il taglio
+     lo fa comunque, e saperlo prima di incollare vale più di un
+     campo che non ti lascia scrivere. */
+  function partnerConta(m) {
+    if (!m) return;
+    const ta = document.getElementById("pt-testo-" + m.id);
+    const out = document.querySelector('[data-conta="' + m.id + '"]');
+    if (!ta || !out) return;
+    const n = ta.value.length;
+    out.textContent = n + " / " + m.limite + " caratteri" + (n > m.limite ? " — troppo lungo, LinkedIn taglia" : "");
+    out.style.color = n > m.limite ? "var(--gold-500)" : "";
+  }
+
+  function partnerView() {
+    const c = partnerConti();
+    const v = partnerValori();
+
+    const campo = (id, et, valore, extra = "") => `
+      <div class="field">
+        <label for="pt-${id}">${et}</label>
+        <input id="pt-${id}" data-partner="${id}" value="${esc(valore)}" ${extra}>
+      </div>`;
+
+    return `
+    <p class="admin-hint">I messaggi con cui si cercano su LinkedIn le agenzie con più collaboratori. Compila i campi qui sotto e i testi si riscrivono da soli: poi li puoi correggere nel riquadro prima di copiarli — l'importante è che non esca un «[nome]» fra parentesi quadre.</p>
+
+    ${c.sconto === null || !c.n ? `
+      <div class="legal-warning" role="note">
+        <strong>Prima di scrivere a qualcuno, compila numero di collaboratori e sconto.</strong>
+        Senza, i messaggi restano con i segnaposto e i conti non ci sono.
+      </div>` : ""}
+
+    <div class="card">
+      <h3>🎯 La conversazione che stai preparando</h3>
+      <div class="grid-2" style="align-items:start">
+        <div>
+          ${campo("nome", "Nome di chi ti legge", partner.nome, 'placeholder="Mario Rossi"')}
+          ${campo("agenzia", "Agenzia", partner.agenzia, 'placeholder="Rossi Assicurazioni"')}
+          ${campo("citta", "Città o zona", partner.citta, 'placeholder="Milano"')}
+        </div>
+        <div>
+          ${campo("collab", "Quanti collaboratori", partner.collab, 'placeholder="6" inputmode="numeric"')}
+          <div class="field">
+            <label for="pt-piano">Piano di riferimento</label>
+            <select id="pt-piano" data-partner="piano">
+              ${Object.entries(LISTINO_PARTNER).map(([k, p]) =>
+                `<option value="${k}" ${partner.piano === k ? "selected" : ""}>${p.nome} — ${euro(p.prezzo)} €/mese + IVA</option>`).join("")}
+            </select>
+          </div>
+          ${campo("sconto", "Sconto riservato (%)", partner.sconto, 'placeholder="30" inputmode="decimal"')}
+        </div>
+      </div>
+
+      <table class="admin-kv" id="pt-conti">
+        <tr><th>Listino pubblico</th><td>${v.prezzoPieno} € al mese + IVA a profilo (piano ${v.piano})</td></tr>
+        <tr><th>Prezzo riservato</th><td><strong>${v.prezzoScontato} €</strong> al mese + IVA a collaboratore</td></tr>
+        <tr><th>Totale per l'agenzia</th><td><strong>${v.totale} €</strong> al mese + IVA, per ${v.collab} collaboratori</td></tr>
+      </table>
+
+      <p class="privacy-hint">⚠️ Questo prezzo su Stripe non esiste ancora: ci sono solo Base a 8,99 e Pro a 19,99 al mese più IVA. Finché non crei la tariffa per le squadre, quello che prometti qui non è incassabile — e la prima cosa che un'agenzia verifica è proprio la cifra che l'ha convinta.</p>
+      <p class="privacy-hint">I dati di questo riquadro restano nel tuo browser: non finiscono nel CRM e non li vede nessun altro.</p>
+    </div>
+
+    <div class="card">
+      <h3>🗓️ Come si usa la sequenza</h3>
+      <ul class="crm-elenco">
+        <li><strong>Giorno 0</strong> — invito con nota (il messaggio 1).</li>
+        <li><strong>+2 giorni dall'accettazione</strong> — primo messaggio (il 2). Se non accetta, si lascia perdere o si usa l'InMail.</li>
+        <li><strong>Quando chiede il prezzo</strong> — i numeri (il 3), subito e per intero: rimandare la cifra fa perdere la conversazione.</li>
+        <li><strong>+5 giorni di silenzio</strong> — richiamo (il 4).</li>
+        <li><strong>+12 giorni</strong> — ultimo messaggio (il 5), poi si smette davvero.</li>
+      </ul>
+      <p class="privacy-hint">Due avvertenze pratiche: LinkedIn limita gli inviti settimanali e penalizza i profili che vengono segnalati, quindi pochi messaggi scritti a mano battono cento uguali; e le risposte vanno annotate dove le ritrovi — un'agenzia che dice «ci sentiamo a settembre» vale più di dieci che non rispondono.</p>
+    </div>
+
+    ${MESSAGGI_LINKEDIN.map(m => {
+      const testo = compila(m.testo);
+      return `
+      <div class="card">
+        <h3>${esc(m.titolo)}</h3>
+        <p class="muted" style="font-size:.88rem;margin:.2rem 0 .7rem">${esc(m.quando)}</p>
+        <textarea class="crm-messaggio" id="pt-testo-${m.id}" data-messaggio="${m.id}" rows="${Math.min(18, testo.split("\n").length + 2)}">${esc(testo)}</textarea>
+        <div class="admin-actions" style="margin-top:.5rem">
+          <button class="btn btn-primary btn-sm" data-copia-messaggio="${m.id}">Copia</button>
+          <button class="btn btn-ghost btn-sm" data-ripristina-messaggio="${m.id}">↩︎ Testo originale</button>
+          <span class="muted" style="font-size:.85rem" data-conta="${m.id}">${testo.length} / ${m.limite} caratteri</span>
+        </div>
+      </div>`;
+    }).join("")}`;
+  }
+
   /* ---------------- SEZIONI IN ARRIVO ---------------- */
   /* Una scheda vuota che sembra funzionante è peggio di una che
      dichiara di non esserlo: qui c'è scritto cosa farà e da dove
@@ -934,6 +1230,7 @@
        Lead Finder, che è l'unico posto da cui si chiede a
        Google. */
     lead: ["👥 Lead", leadView],
+    partner: ["🤝 Agenzie partner", partnerView],
     posta: ["✉️ Posta", mailView],
     mail: ["📮 Mail Marketing", null],
     magazine: ["📰 Magazine", null]
@@ -1279,6 +1576,66 @@
         ].filter(Boolean);
         QF().toast(parti.length ? parti.join("; ") + "." : "Registrato.");
         await caricaArrivo(true);
+      }));
+
+    /* ---- agenzie partner ----
+       I campi non passano dal render: cambiare un dato riscrive i
+       testi in pagina, uno per uno. Con un render completo il
+       cursore uscirebbe dal campo a ogni lettera, ed è la ragione
+       per cui questa scheda si aggiorna a mano invece di
+       ridisegnarsi. */
+    const partnerRiscrivi = () => {
+      const v = partnerValori();
+      MESSAGGI_LINKEDIN.forEach(m => {
+        const ta = document.getElementById("pt-testo-" + m.id);
+        if (ta) { ta.value = compila(m.testo); partnerConta(m); }
+      });
+      const conti = document.getElementById("pt-conti");
+      if (conti) {
+        conti.innerHTML =
+          `<tr><th>Listino pubblico</th><td>${v.prezzoPieno} € al mese + IVA a profilo (piano ${v.piano})</td></tr>` +
+          `<tr><th>Prezzo riservato</th><td><strong>${v.prezzoScontato} €</strong> al mese + IVA a collaboratore</td></tr>` +
+          `<tr><th>Totale per l'agenzia</th><td><strong>${v.totale} €</strong> al mese + IVA, per ${v.collab} collaboratori</td></tr>`;
+      }
+    };
+
+    document.querySelectorAll("[data-partner]").forEach(el =>
+      el.addEventListener("input", () => {
+        partner[el.dataset.partner] = el.value;
+        partnerSalva();
+        partnerRiscrivi();
+      }));
+
+    document.querySelectorAll("[data-messaggio]").forEach(ta =>
+      ta.addEventListener("input", () =>
+        partnerConta(MESSAGGI_LINKEDIN.find(m => m.id === ta.dataset.messaggio))));
+
+    document.querySelectorAll("[data-copia-messaggio]").forEach(b =>
+      b.addEventListener("click", async () => {
+        const ta = document.getElementById("pt-testo-" + b.dataset.copiaMessaggio);
+        if (!ta) return;
+        /* Si copia quello che c'è a schermo, correzioni comprese:
+           copiare il modello invece del testo corretto sarebbe il
+           modo perfetto di mandare la versione sbagliata. */
+        if (/\[[^\]]+\]/.test(ta.value)) {
+          if (!confirm("Nel testo ci sono ancora dei segnaposto fra parentesi quadre.\n\nLo copio lo stesso?")) return;
+        }
+        try {
+          await navigator.clipboard.writeText(ta.value);
+          QF().toast("Messaggio copiato negli appunti.");
+        } catch (e) {
+          ta.select();
+          QF().toast("Copia non consentita dal browser: il testo è selezionato, usa ⌘/Ctrl+C.");
+        }
+      }));
+
+    document.querySelectorAll("[data-ripristina-messaggio]").forEach(b =>
+      b.addEventListener("click", () => {
+        const m = MESSAGGI_LINKEDIN.find(x => x.id === b.dataset.ripristinaMessaggio);
+        const ta = m && document.getElementById("pt-testo-" + m.id);
+        if (!ta) return;
+        ta.value = compila(m.testo);
+        partnerConta(m);
       }));
 
     /* ---- accessi ---- */
